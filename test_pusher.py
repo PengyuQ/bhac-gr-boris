@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from bhac_gr_boris import StaticGRBorisCUDA
+from bhac_gr_boris import StaticGRBorisCUDA, sample_ring
 
 
 def sample_grid(root):
@@ -20,6 +20,44 @@ def sample_grid(root):
         meta["fields"][name] = name + ".npy"
         np.save(root / (name + ".npy"), np.full(shape, float(name=="b2"), np.float32))
     (root / "grid_meta.json").write_text(json.dumps(meta))
+
+
+class InjectionTests(unittest.TestCase):
+    def test_independent_comoving_directions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sample_grid(root)
+            meta = json.loads((root / "grid_meta.json").read_text())
+            meta["a"] = .9375
+            (root / "grid_meta.json").write_text(json.dumps(meta))
+            # A moving fluid with azimuthally varying U_theta, including the seam.
+            phi = (np.arange(16) + .5)*2*np.pi/16
+            field = np.broadcast_to(5.*np.sin(phi), meta["nx"]).astype(np.float32)
+            np.save(root / "u2.npy", field)
+            args = (root, 5., 65536, 10.)
+            x, u = sample_ring(*args, seed=42)
+            xa, ua = sample_ring(*args, seed=42)
+            np.testing.assert_array_equal(x, xa)
+            np.testing.assert_array_equal(u, ua)
+
+        # Invert the basis change and boost using a different interpolation path.
+        r = np.exp(x[:, 0])
+        np.testing.assert_allclose(r, 5.)
+        np.testing.assert_allclose(x[:, 1], np.pi/2)
+        p = u/r[:, None]
+        p[:, 2] += meta["a"]*u[:, 0]/r**2
+        p[:, 0] /= np.sqrt(1.+2./r)
+        U = np.interp(x[:, 2], phi, field[0, 0], period=2*np.pi)/r
+        gf = np.sqrt(1.+U**2)
+        E = np.sqrt(1.+np.sum(p*p, axis=1))
+        np.testing.assert_allclose(gf*E-U*p[:, 1], 10., rtol=1e-12)
+        p[:, 1] = gf*p[:, 1]-U*E
+        n = p/np.sqrt(99.)
+        np.testing.assert_allclose(np.linalg.norm(n, axis=1), 1., atol=1e-12, rtol=0.)
+        for sector in np.array_split(n[np.argsort(x[:, 2])], 8):
+            np.testing.assert_allclose(sector.mean(axis=0), 0., atol=.03)
+            np.testing.assert_allclose(sector.T @ sector/len(sector), np.eye(3)/3, atol=.03)
+        self.assertLess(np.max(abs(np.corrcoef(x[:, 2], n.T)[0, 1:])), .02)
 
 
 class PusherTests(unittest.TestCase):

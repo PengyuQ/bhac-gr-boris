@@ -1,9 +1,9 @@
 # bhac-gr-boris
 
 A CUDA test-particle integrator for a frozen, uniform modified Kerr–Schild
-(MKS) grid exported from BHAC. This package provides the pusher and a
-reader for one postradE format, not BHAC itself, simulation snapshots, or
-a particle injection model.
+(MKS) grid exported from BHAC. This package provides the pusher, a
+reader for one postradE format, and an optional equatorial ring sampler.
+BHAC itself and simulation snapshots are not included.
 
 ## Method and version
 
@@ -38,6 +38,8 @@ python -m unittest -v
 The tests generate their own grid. They check the instantaneous azimuthal
 Lorentz force at three radii, geodesic angular momentum conservation,
 zero electromagnetic work in the force-free test, and restart consistency.
+The injection test checks comoving energy and angular moments in eight
+azimuthal sectors of a ring with varying fluid velocity.
 
 ## Input and example
 
@@ -79,6 +81,29 @@ step to resolve gyration and grid crossings, and place both termination
 radii inside the grid. The status codes are 0 (active), 1 (inner cut),
 2 (outer cut), and 3 (numerical failure). An outer cut is not escape
 to infinity.
+
+## Independent ring injection
+
+On a full-azimuth grid converted as above, use the following in place of
+the illustrative x and u arrays:
+
+```python
+from bhac_gr_boris import sample_ring
+
+x, u = sample_ring("example_grid", radius=5., count=65536,
+                   gamma_prime=1.e6, seed=42)
+```
+
+The radius is in gravitational units and gamma_prime is the total
+particle energy in the local fluid frame divided by its rest energy.
+The sampler uses independent random streams for position on the full
+ring and isotropic momentum direction in each local fluid frame. It
+interpolates the fluid four-velocity, boosts the momenta into the FIDO
+frame and returns covariant spatial four-velocities for the pusher.
+
+This sampler was added in 0.2.0 for new calculations. The earlier
+production initialization used a shared variate for the injection azimuth
+and one direction cosine. A matching seed will not reproduce that ensemble.
 
 ## License
 
